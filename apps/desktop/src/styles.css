@@ -1,0 +1,238 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0e13;
+  --panel: #141922;
+  --panel-soft: #1a212c;
+  --line: #26303d;
+  --text: #e8eef6;
+  --muted: #93a1b4;
+  --accent: #4fd6c8;
+  --accent-strong: #2fb8ab;
+  --danger: #ff6b6b;
+  --warn: #f2b357;
+  --radius: 10px;
+  font-family: "Microsoft YaHei UI", "Segoe UI", "PingFang SC", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 500px at 80% -10%, rgba(79, 214, 200, 0.10), transparent 60%),
+    radial-gradient(800px 400px at -10% 110%, rgba(90, 140, 255, 0.08), transparent 60%),
+    var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 16px 24px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+h1 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+h2 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+h2::before {
+  content: "";
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--accent), var(--accent-strong));
+}
+
+h3 {
+  margin: 14px 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+section section {
+  background: var(--panel-soft);
+  border-color: transparent;
+  padding: 10px 12px;
+}
+
+p {
+  margin: 6px 0;
+}
+
+p[role="status"] {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+p[role="alert"] {
+  color: #ffd7d7;
+  background: rgba(255, 107, 107, 0.12);
+  border: 1px solid rgba(255, 107, 107, 0.35);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+strong {
+  color: var(--accent);
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+button {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--panel-soft);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 7px 14px;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.05s ease;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent-strong);
+  background: #1f2937;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: rgba(79, 214, 200, 0.14);
+  color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button[type="submit"] {
+  border-color: var(--accent-strong);
+  background: rgba(79, 214, 200, 0.16);
+  color: var(--accent);
+}
+
+select,
+input[type="text"],
+textarea {
+  background: #0f141b;
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  outline: none;
+}
+
+select:focus,
+textarea:focus,
+input:focus {
+  border-color: var(--accent-strong);
+}
+
+textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 64px;
+}
+
+label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+label input[type="checkbox"] {
+  accent-color: var(--accent-strong);
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+meter {
+  width: 140px;
+  height: 8px;
+  vertical-align: middle;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--panel-soft);
+}
+
+ul,
+ol {
+  margin: 6px 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+li {
+  margin: 2px 0;
+}
+
+li code,
+p code {
+  color: var(--accent);
+  background: rgba(79, 214, 200, 0.08);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+audio {
+  width: 100%;
+  margin: 6px 0;
+  filter: invert(0.92) hue-rotate(150deg);
+}
+
+ul li button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2b3644;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

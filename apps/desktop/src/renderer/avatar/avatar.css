@@ -1,0 +1,30 @@
+body { display: flex; align-items: center; margin: 0; height: 96px; overflow: hidden; background: transparent; }
+body.left { flex-direction: row-reverse; }
+button { flex-shrink: 0; }
+#subtitle { flex: 1; min-width: 0; height: 68px; box-sizing: border-box; padding: 7px 12px; border: 1px solid #f0adc9; border-radius: 12px; background: #23172aeb; color: #fff5fa; font: 14px/17px system-ui, sans-serif; user-select: none; }
+#subtitle span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+#subtitle { transition: opacity 220ms ease; }
+#subtitle { opacity: var(--caption-opacity, 1); }
+#subtitle.fading { opacity: 0; }
+button { display: grid; place-items: center; margin: 10px; width: 76px; height: 76px; border-radius: 50%; border: 2px solid #fff0f5; background: #f6a9c6; padding: 0; overflow: hidden; cursor: grab; touch-action: none; }
+button:active { cursor: grabbing; }
+button span { font-size: 46px; color: #302346; pointer-events: none; }
+button[data-state="idle"] span { animation: float 4s ease-in-out infinite; }
+button[data-state="listening"] { border-color: #abffed; box-shadow: 0 0 8px #a1ffed; }
+button[data-state="thinking"]::after {
+  content: "•••"; position: absolute; top: 4px; padding: 0 7px; border-radius: 10px;
+  background: #3b2846; color: #fff5fa; font: 12px/16px system-ui, sans-serif;
+}
+button[data-state="interrupted"] img, button[data-state="error"] span { animation: twitch 300ms ease-out; }
+button[data-state="error"] { border-color: #ff946f; }
+@keyframes float { 50% { transform: translateY(-1px) scale(1.025); } }
+@keyframes twitch { 30% { transform: translateX(-2px); } 65% { transform: translateX(2px); } }
+@media (prefers-reduced-motion: reduce) { button span { animation: none !important; } }
+.no-motion button span { animation: none; }
+button[data-voice="listening"]::before, button[data-voice="attention"]::before {
+  content: ""; position: absolute; bottom: 12px; left: 18px; z-index: 1;
+  width: 8px; height: 8px; border: 1px solid #221729; border-radius: 50%;
+  background: #a1ffed;
+}
+body.left button[data-voice]::before { left: auto; right: 18px; }
+button[data-voice="attention"]::before { background: #ffb766; }
