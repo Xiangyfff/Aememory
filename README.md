@@ -1,43 +1,120 @@
-# AI Game Companion
+<h1 align="center">Aemeory · 星忆</h1>
 
-**面向游戏陪伴的实时多模态语音 Agent。** 在 Windows 桌面上直接开口，就能询问画面细节、查阅游戏资料、接着上次的话题聊。播报时可以随时插话。
+<p align="center">
+  <img src="docs/assets/aemeory/icon.png" width="128" height="128" alt="星忆的粉色星羽图标">
+</p>
 
-> **公开版范围**　仓库保留通用语音、窗口问答、工具调用、记忆和检索源码。下文的场景 OCR、游戏专名纠错、配装规则和相关评测来自完整开发版。公开版未附带特定游戏适配、知识包、媒体素材或内部评测数据。
+<p align="center">
+  <strong>能看见这一刻，也记得上次聊到哪儿。</strong><br>
+  面向 Windows 的多模态语音 Agent，陪你边玩边聊、看画面、查资料。想换个话题，直接开口打断就好。
+</p>
 
-[项目概览](#项目概览) · [项目演示](#项目演示) · [核心功能](#核心功能) · [系统架构](#系统架构) · [工程实践](#工程实践) · [性能与评测](#性能与评测)<br>
-[技术栈](#技术栈) · [目录结构](#目录结构) · [快速开始](#快速开始) · [后续计划](#后续计划) · [使用与版权声明](#使用与版权声明)
+<p align="center">
+  <a href="#项目预览">项目预览</a> ·
+  <a href="#核心功能">核心功能</a> ·
+  <a href="#系统架构">系统架构</a> ·
+  <a href="#性能与评测">性能与评测</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#后续计划">后续计划</a>
+</p>
 
-## 项目概览
+<p align="center">
+  <img alt="平台 Windows" src="https://img.shields.io/badge/Windows-桌面端-4979ad">
+  <img alt="Electron 与 React" src="https://img.shields.io/badge/Electron-React%20%2B%20TypeScript-317f87">
+  <img alt="Python 3.12 及以上" src="https://img.shields.io/badge/Python-3.12%2B-8061a0">
+  <img alt="FastAPI 与 WebSocket" src="https://img.shields.io/badge/FastAPI-WebSocket-b85881">
+</p>
 
-游戏画面不断变化，玩家说的“刚才”和“现在”可能只差几秒。AI Game Companion 将语音、当前画面和近期场景事件放进同一轮对话，让玩家不用切出游戏，也能连续提问。
+> **公开版范围**　以下预览、架构及评测来自完整开发版。公开仓库提供通用语音、区域读屏、工具调用、记忆和检索源码。游戏专用适配、知识包、角色原始素材及内部评测数据未随源码发布。
 
-> **玩家**　刚才打开的是什么界面？<br>
-> **追问**　那现在右上角有哪些图标？<br>
-> **插话**　等一下，只说最右边那个。
+## 项目预览
 
-开启本机画面采样后，第一问可以查近期场景记录。第二问需要当前画面，引擎会裁剪本轮截图的右上角交给视觉模型。玩家插话时，桌面先停止播报，引擎取消上一轮任务，再处理新问题。
+### 游戏内实测
 
-不连接游戏时也能使用纯语音陪伴。对话模型可按需查询本地知识库或个人记忆，结合近期对话回答问题。
+**悬浮回复**　询问爱弥斯的武器选择时，星忆在游戏窗口上方显示回答，玩家可以继续操作。
 
-## 项目演示
+<p align="center">
+  <a href="docs/assets/aemeory/overlay.png"><img src="docs/assets/aemeory/overlay.png" width="100%" alt="爱弥斯角色详情页上方的星忆悬浮头像与武器选择回答"></a>
+</p>
 
-实机演示视频待补充。可按[快速开始](#快速开始)体验语音打断和区域读屏。
+**配装问答与轮次诊断**　玩家补充“我是问弗洛洛”后，面板同时显示转写、配装结论、检索到的资料和各阶段耗时。本轮从结束录音到首次显示回答用时 **2,261 ms**，仅代表这一次文字回答。
+
+<p align="center">
+  <a href="docs/assets/aemeory/diagnostics.png"><img src="docs/assets/aemeory/diagnostics.png" width="100%" alt="左侧星忆面板显示弗洛洛配装问答、资料来源和轮次耗时，右侧游戏画面上显示悬浮字幕"></a>
+</p>
+
+<sub>以上为两次独立的实机问答，点击截图可放大查看。游戏画面与角色来自库洛游戏《鸣潮》。</sub>
+
+### 桌面端界面
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/aemeory/avatar.png"><img src="docs/assets/aemeory/avatar.png" alt="桌宠设置，展示角色立绘、语音陪伴状态、音量和字幕开关"></a>
+      <br><strong>桌宠与陪伴</strong><br>调整播报音量、字幕和角色动作
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/aemeory/voice.png"><img src="docs/assets/aemeory/voice.png" alt="语音与游戏，展示关于上次约定去哪里看日出的问答和录音回放"></a>
+      <br><strong>语音与游戏</strong><br>查看问题转写、回答和本轮诊断
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/aemeory/memory.png"><img src="docs/assets/aemeory/memory.png" alt="记忆与回顾，展示探索偏好、灯塔约定和相关对话"></a>
+      <br><strong>记忆与回顾</strong><br>回看对话，管理记住的偏好与约定
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/aemeory/privacy.png"><img src="docs/assets/aemeory/privacy.png" alt="隐私与数据，展示采集、云端处理、本机保存说明和暂停按钮"></a>
+      <br><strong>隐私与数据</strong><br>了解数据去向，随时暂停采集
+    </td>
+  </tr>
+</table>
+
+<sub>点击截图可放大。上方四张 Electron 界面截图中的设备状态、问答与记忆使用演示数据。</sub>
 
 ## 核心功能
 
-| 功能 | 使用方式 |
-| --- | --- |
-| 实时语音 | 直接开口提问，查看转写和回复。听到首段语音后可插话，也可手动中断。 |
-| 画面问答 | 问“右上角有哪些图标？”时读取本轮截图对应区域。开启本机采样后，还能追问“刚才打开了什么界面？” |
-| 知识检索 | 按问题查询玩法或剧情资料。检索到带链接的资料时，可从回答面板打开来源。 |
-| 跨会话记忆 | 回顾本机保存的对话、偏好和共同经历，查看或删除记忆。 |
-| 主动交流 | 开启后，伴侣可在空闲时根据近期场景或待回顾的话题开口。玩家说话时优先让路。 |
+### 🎙️ 可以打断的实时语音
+
+> “等一下，只说最重要的那一点。”
+
+- **免按键对话**　开口检测在本机运行，流式 ASR 返回临时转写，停顿后用最终文本发起问答。语音按句合成并顺序播放，合成失败仍保留文字。
+- **插话与取消**　首段语音播放后可以插话。桌面先停播，[会话引擎](engine/src/companion_engine/runtime/voice_session.py)按 `turn_id` 取消识别流和在途任务。[提交结果前](engine/src/companion_engine/runtime/turn_execution.py)再检查一次轮次，丢弃迟到的旧回答。
+
+### 👁️ 区分当前画面和刚才的场景
+
+> “刚才打开的是什么界面？” “那现在右上角有哪些图标？”
+
+- **近期场景**　开启本机画面采样后，在已连接的游戏窗口位于前台时低频取帧。画面变化稳定后才执行 OCR，将可确认的界面变化记入会话。
+- **按需识图**　明确指定位置时，先[裁剪本轮截图](engine/src/companion_engine/runtime/vision_region.py)再交给视觉模型。其他画面问题可以通过 `look_screen` 查看概览或细节。复用[视觉缓存](engine/src/companion_engine/runtime/vision_cache.py)前检查场景、画面变化、时效和细节级别。
+
+### 🧭 Agent 工具调用与回答控制
+
+> 能用当前证据回答时直接回答，缺少信息时再查询画面、游戏知识或个人记忆。
+
+- **规则与模型协作**　完整开发版的玩法规则能确定意图时先查资料，同轮相同查询复用结果。主模型根据已有证据和可用工具决定是否继续查证。
+- **有限次工具调用**　[生成循环](engine/src/companion_engine/providers/chat.py)将工具结果回填给同一模型。连续三轮都请求工具时，最后一次生成关闭工具，只基于已有结果回答。
+- **避免误播**　模型可能先输出一句话再请求工具。开放工具时，等本次响应结束、确认没有工具调用再发布正文。代价是首次出字更晚。无工具时仍可增量输出。
+
+### 📚 带来源的知识检索
+
+- **按资料类型查询**　`search_gameplay` 查询玩法和养成，`search_game_lore` 查询剧情与世界观。工具返回带链接的资料时，可在回答面板打开原始来源。
+- **混合召回**　[检索模块](engine/src/companion_engine/rag/search.py)通过 RRF 融合 SQLite 全文检索与本地 BGE 向量检索的排名，再按领域规则重排。向量不可用时仍可走关键词检索。
+- **核对证据归属**　对明确的单角色配装问题，只保留目标角色攻略里的推荐段落。缺少可靠资料时，[工具](engine/src/companion_engine/providers/rag_tools.py)向模型报告资料不足，减少误用其他角色攻略的风险。
+
+### ✨ 跨会话记忆与主动陪伴
+
+> “上次说好要去哪里看日出？”
+
+- **短期上下文**　[上下文构建器](engine/src/companion_engine/context/builder.py)按预算组合近期问答、会话状态和本轮证据，过滤重复或过期内容。
+- **长期记忆**　个人记录和游戏知识分库存储。后台[抽取候选记忆](engine/src/companion_engine/rag/formation/)、核对原文、评分并处理冲突。`search_personal_memory` 通过全文检索找回偏好、经历和约定。用户可查看或删除记忆。
+- **主动交流**　开启后，[桌面端](apps/desktop/src/renderer/companion/proactive.ts)在空闲至少 5 秒后检查近期场景和待回顾话题，两次触发间隔至少 90 秒。也可以断开游戏画面，继续纯语音对话。
 
 ## 系统架构
 
 Electron 管理窗口授权、采集和播放，Python 引擎管理轮次、上下文和工具。两者通过本机 WebSocket 交换音频、画面与轮次事件。知识检索和记忆存储在本机完成，语音识别、对话生成、视觉理解和语音合成调用云端服务。
 
-会话与工具编排位于 [Runtime](engine/src/companion_engine/runtime/)。完整开发版另外通过游戏适配模块处理专名纠错和玩法规则，并从知识包读取图鉴与攻略。
+会话与工具编排位于 [Runtime](engine/src/companion_engine/runtime/)。游戏专名纠错和玩法规则集中在游戏适配目录，图鉴与攻略由知识包提供。
 
 ```mermaid
 flowchart TD
@@ -58,32 +135,6 @@ flowchart TD
 ```
 
 **源码阅读顺序**　[接收语音与画面](engine/src/companion_engine/runtime/voice_session.py) → [编排单轮问答](engine/src/companion_engine/runtime/turn_service.py) → [构建上下文](engine/src/companion_engine/context/builder.py) → [执行模型与工具循环](engine/src/companion_engine/providers/chat.py) → [播报及提交结果](engine/src/companion_engine/runtime/turn_execution.py)
-
-## 工程实践
-
-### 哪些问题交给模型选工具
-
-玩法规则能明确识别的问题先查本地资料，同轮相同查询复用结果。指明屏幕位置的读图问题先[裁剪对应区域](engine/src/companion_engine/runtime/vision_region.py)。其余请求由主模型根据已有证据和本轮可用工具决定是否继续查询。
-
-| 工具 | 获取的证据 |
-| --- | --- |
-| `look_screen` | 当前截图的概览或细节。复用描述前检查画面变化、场景、时效和请求的细节级别。 |
-| `search_gameplay` | 角色配装、养成和游戏机制。明确的单角色选套问题只保留该角色攻略中的推荐段落。 |
-| `search_game_lore` | 世界观、地点、剧情和人物关系。 |
-| `search_personal_memory` | 玩家过去的偏好、经历和约定，主要依靠全文检索。 |
-
-### 怎样避免把工具调用前的文字念出来
-
-模型可能先输出一句话，随后才请求工具。开放工具时，[生成循环](engine/src/companion_engine/providers/chat.py)会等该次响应结束，确认没有工具调用后再发布正文。这会推迟首次出字。连续三轮仍请求工具时，引擎带上全部结果，禁用工具再请求一次回答。无工具路径保留增量输出。
-
-### 玩家打断后，迟到的结果怎么办
-
-桌面先停止播放，引擎按 `turn_id` 取消识别流和在途任务。提交最终回答前，[轮次执行器](engine/src/companion_engine/runtime/turn_execution.py)再次检查当前轮次，过期结果不再发给桌面。语音合成失败时，玩家仍可阅读已生成的文字。[状态机与取消测试](tests/runtime_core_smoke.py)
-
-### 游戏知识和个人记忆如何分开管理
-
-- [游戏知识库](engine/src/companion_engine/rag/search.py)使用 `knowledge.sqlite3`，通过 RRF 融合 SQLite 全文检索和本地 BGE 向量检索的排名，再按领域规则重排。向量不可用时保留关键词检索。
-- [个人记忆库](engine/src/companion_engine/rag/formation/)使用 `rag.sqlite3`。后台抽取候选、核对原文、评分并处理冲突。[上下文构建器](engine/src/companion_engine/context/builder.py)按预算组织会话状态、近期问答和本轮证据，剔除重复或过期内容。
 
 ## 性能与评测
 
