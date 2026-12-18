@@ -27,6 +27,7 @@ def install_realtime(app: FastAPI, token: str):
                 busy.close()
             conversation = Conversation(
                 id=session_id,
+                speech_adapter=app.state.speech_adapter,
                 rag_store=getattr(app.state, "rag_store", None),
                 knowledge_store=getattr(app.state, "knowledge_store", None),
                 asr_lexicon=getattr(app.state, "asr_lexicon", None),

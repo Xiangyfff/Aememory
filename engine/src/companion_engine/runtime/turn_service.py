@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from ..context.builder import (ContextRequest, ContextTooLarge, ContextUnavailable, Evidence,
                                build_context, purpose_for)
 from ..context import state_channel
+from ..context.reply_style import ReplyStyle
 from ..context.session_evidence import select_session_evidence
 from .conversation import PERSONA, VISUAL_CONTEXT, Conversation, conversation_for
 from .media import ImageInput, read_media
@@ -215,11 +216,12 @@ async def run_turn(
             evidence.append(Evidence("tool", f"本轮画面{region}观察：{description}",
                                      reference=f"region:{region}", turn_id=turn_id,
                                      session_id=conversation.id, required=True))
+        style = ReplyStyle(transcript, visual=image_bytes is not None, multiple=False)
         try:
             with measure("context_build"):
                 context = build_context(ContextRequest(
                     session_id=conversation.id, turn_id=turn_id, utterance=transcript,
-                    persona=PERSONA, recent_turns=recent or history, now=monotonic(), evidence=tuple(evidence),
+                    persona=PERSONA + style.instructions(), recent_turns=recent or history, now=monotonic(), evidence=tuple(evidence),
                     state=state,
                     image=image_bytes, visual_rules=VISUAL_CONTEXT,
                     purpose=purpose_for(transcript, has_image=image_bytes is not None),
@@ -320,13 +322,23 @@ async def run_turn(
 
         try:
             with measure("vision"), measure(f"reply_{reply_mode}"):
-                async def publish(delta: str):
-                    if on_reply:
-                        await on_reply(transcript, delta)
+                received = False
 
-                answer = await generate_reply(
+                async def publish(delta: str):
+                    nonlocal received
+                    received = True
+                    if on_reply and (chunk := style.feed(delta)):
+                        await on_reply(transcript, chunk)
+
+                raw = await generate_reply(
                     client, context, publish if on_reply else None,
                     tools=tools or None, run_tools=run_tools if tools else None)
+                tail = style.feed("" if received else raw, final=True)
+                if on_reply and tail:
+                    await on_reply(transcript, tail)
+                answer = style.spoken
+                report(stage="spoken_reply", detailed=style.detailed, generated_chars=len(raw),
+                       spoken_chars=len(answer))
         except (httpx.HTTPError, HTTPException, ValueError, KeyError, TypeError, AttributeError, IndexError):
             return TurnResult(transcript=transcript, warning="转写已完成，但模型未返回有效回答。")
         if store is not None and used_memories and answer:

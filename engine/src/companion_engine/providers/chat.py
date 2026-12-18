@@ -48,11 +48,11 @@ MAX_STREAMED_ANSWER = 1200
 MAX_TOOL_ROUNDS = 3
 TOOL_USE_RULE = (
     "需要查证时，通过接口发出实际的工具调用（tool_calls），该次消息的正文留空。"
-    "收到工具结果后，再给玩家可直接朗读的答复。正文只放给玩家说的话，"
+    "工具结果只作事实依据，保留角色视角和说话习惯，用自己的话回答，别照读条目和来源编号。正文只放给玩家说的话，"
     "不要写工具名、调用计划、括号动作或模拟工具返回。无需查证时直接回答。"
 )
 TOOL_LIMIT_RULE = (
-    "本轮工具查询已结束。请根据已取得的证据直接回答玩家。"
+    "本轮工具查询已结束。请根据已取得的证据，保持角色口吻，直接回答玩家。"
     "如果证据不足，请明确说明哪些信息无法确认。"
 )
 
@@ -80,6 +80,25 @@ def build_messages(context: AgentContext) -> list[dict]:
     return messages
 
 
+def bounded_request(body: dict, limit: int) -> dict:
+    """发送前核算文本、工具定义及完整工具往返。图像载荷单独受媒体大小限制。"""
+    messages = list(body["messages"])
+
+    def size():
+        rows = [{**m, "content": m["content"][0]["text"]} if isinstance(m.get("content"), list) else m
+                for m in messages]
+        return len(json.dumps({**body, "messages": rows}, ensure_ascii=False, separators=(",", ":")).encode())
+
+    while size() > limit and len(messages) > 3 and messages[1]["role"] == "user" and (
+            messages[2]["role"] == "assistant" and not messages[2].get("tool_calls")):
+        del messages[1:3]
+    used = size()
+    report(stage="request_budget", used=used, limit=limit)
+    if used > limit:
+        raise ValueError("Model request text budget exceeded")
+    return {**body, "messages": messages}
+
+
 async def generate_reply(client, context, publish=None, tools: list[dict] | None = None,
                          run_tools: Callable[[list[ToolCall]], Awaitable[list[dict]]] | None = None):
     prefix = "CHAT" if os.getenv("COMPANION_CHAT_MODEL", "").strip() else "VISION"
@@ -88,6 +107,8 @@ async def generate_reply(client, context, publish=None, tools: list[dict] | None
     headers = api.headers
     messages = build_messages(context)
     body = {"model": api.model, "messages": messages}
+    # 组装预算之外另留工具 schema、函数参数和多轮证据空间。
+    wire_limit = 24 * 1024 if tools else 16 * 1024
     if api.ark:
         body["max_tokens"] = context.budget_report.output_tokens
         if os.getenv(f"COMPANION_{prefix}_THINKING", "").strip().lower() == "disabled":
@@ -97,10 +118,11 @@ async def generate_reply(client, context, publish=None, tools: list[dict] | None
         body["thinking"] = {"type": "disabled"}
         body["max_tokens"] = context.budget_report.output_tokens
     if not tools or run_tools is None:
-        return await _generate_answer(client, url_endpoint, headers, body, publish)
+        return await _generate_answer(client, url_endpoint, headers, bounded_request(body, wire_limit), publish)
     messages[0]["content"] += f"\n{TOOL_USE_RULE}"
     tool_body = {**body, "tools": tools}
     for _ in range(MAX_TOOL_ROUNDS):
+        tool_body = bounded_request(tool_body, wire_limit)
         if publish is not None:
             answer, calls = await stream_with_tools(client, url_endpoint, headers, tool_body)
         else:
@@ -126,7 +148,7 @@ async def generate_reply(client, context, publish=None, tools: list[dict] | None
     # The final request carries the tool results but exposes no callable tools.
     final_system = {"role": "system", "content": f"{context.system_rules}\n{TOOL_LIMIT_RULE}"}
     final_body = {**body, "messages": [final_system, *messages[1:]]}
-    return await _generate_answer(client, url_endpoint, headers, final_body, publish)
+    return await _generate_answer(client, url_endpoint, headers, bounded_request(final_body, wire_limit), publish)
 
 
 async def _generate_answer(client, url, headers, body, publish) -> str:

@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from starlette.datastructures import State
 
 from ..memory.compaction import ConversationCompaction
+from ..speech.contracts import PlainSpeech, SpeechAdapter
 from ..memory.session import RECENT_TURNS, SessionMemory
 from .core.session import SessionRuntime
 from .turn_recorder import TurnRecorder
@@ -36,6 +37,7 @@ class Conversation:
     rag_store: object = None
     knowledge_store: object = None
     asr_lexicon: object = None
+    speech_adapter: SpeechAdapter = field(default_factory=PlainSpeech)
     recorder: TurnRecorder | None = field(default=None, init=False)
 
     def __post_init__(self):

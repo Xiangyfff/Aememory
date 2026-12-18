@@ -21,6 +21,7 @@ from .audio_turn import AudioTurn
 from .media import ImageInput, MAX_MEDIA_BYTES
 from .speech_output import (SpeechError, request_speech, send_speech_frames,
                             stream_speech as send_pcm_reply)
+from .speech_context import SpeechHints, recent
 from ..perception.world_state import WorldSnapshot, parse_world_snapshot
 
 from .realtime_protocol import (
@@ -46,6 +47,7 @@ class VoiceSession:
         self.worker: asyncio.Task | None = None
         self.work_id: UUID | None = None
         self.asr_config = asr_config
+        self.speech_hints = SpeechHints()
         self.streaming_audio: AudioTurn | None = None
         self.pending_image: AudioTurn | None = None
         self.latest_proactive: tuple[UUID, str | None, UUID | None] | None = None
@@ -97,6 +99,8 @@ class VoiceSession:
         error = None
         try:
             with audio.trace.activate(), measure("asr_stream"):
+                report(stage="asr_hotwords", enabled=config.hotwords_enabled, count=len(hotwords),
+                       **self.conversation.speech_adapter.diagnostics(hotwords))
                 text = await transcribe_stream(config, audio.asr_queue, partial, hotwords=hotwords)
                 if not text:
                     raise HTTPException(422, "这次没有识别出语音，请重试。")
@@ -195,6 +199,10 @@ class VoiceSession:
             audio.asr_queue = asyncio.Queue(maxsize=ASR_QUEUE_FRAMES)
             self.streaming_audio = audio
             hotwords = ()
+            if self.asr_config.hotwords_enabled:
+                # Only allowlisted terms reach the provider, even in voice-only sessions.
+                context = self.speech_hints.for_start(audio.game_context, recent(self.conversation))
+                hotwords = self.conversation.speech_adapter.hotwords(context)
             audio.asr_task = asyncio.create_task(self.streaming_transcript(audio, self.asr_config, hotwords))
         elif action == "finish":
             audio = self.audio

@@ -16,20 +16,23 @@ from .api.realtime import install_realtime
 from .api.memory import router as memory_router
 from .api.rag_memory import history_router as rag_history_router, router as rag_memory_router
 from .memory.retrieval import Rag
+from .speech.contracts import PlainSpeech, SpeechAdapter
 
 
 def create_app(token: str, rag: Rag | None = None, rag_store=None, knowledge_store=None,
-               asr_lexicon=None, character_vision = None) -> FastAPI:
+               asr_lexicon=None, character_vision=None, speech_adapter: SpeechAdapter | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with httpx.AsyncClient(timeout=25) as client:
             app.state.http_client = client
+            threading.Thread(target=app.state.speech_adapter.warm, name="speech-intent", daemon=True).start()
             if character_vision is not None:
                 character_vision.warm()
             yield
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.conversation = None
+    app.state.speech_adapter = speech_adapter if speech_adapter is not None else PlainSpeech()
     app.state.rag = rag
     app.state.rag_store = rag_store
     app.state.knowledge_store = knowledge_store

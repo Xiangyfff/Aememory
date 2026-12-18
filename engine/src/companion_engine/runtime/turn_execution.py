@@ -20,6 +20,8 @@ from fastapi import HTTPException, UploadFile
 from starlette.datastructures import Headers
 
 from .audio_turn import AudioTurn
+from .speech_context import current_context, recent
+from ..speech.contracts import SpeechContext
 from .media import ImageInput
 from .realtime_protocol import IMAGE_WAIT_SECONDS, MAX_SENTENCE_LENGTH, MAX_SPEECH_SEGMENTS, SENTENCE_END
 from .core.session import SessionRuntime
@@ -64,6 +66,7 @@ class TurnRun:
     trace: TurnTrace
     runtime: SessionRuntime
     transcript: str = ""
+    speech_context: SpeechContext = SpeechContext()
     image: object = None
     result: object = None
     speech_warning: str | None = None
@@ -80,6 +83,27 @@ async def prepare(session, run: TurnRun) -> None:
             run.transcript = await audio.asr_task
     except TimeoutError as exc:
         raise HTTPException(504, "等待流式转写结果超时，请重新提问。") from exc
+    # 最终转写只纠正一次；字幕、主 Agent 输入和本轮记录共用 correction.text。
+    adapter = session.conversation.speech_adapter
+    context = run.speech_context = current_context(audio, recent(session.conversation))
+    started = perf_counter()
+    correction = await adapter.correct(run.transcript, context)
+    if run.runtime.is_stale(audio.id) or run.runtime.cancelled(audio.id) or session.conversation.closed.is_set():
+        raise asyncio.CancelledError
+    elapsed_ms = round((perf_counter() - started) * 1000)
+    run.transcript = correction.text
+    run.trace.metrics.append({"stage": "asr_correction", "ms": elapsed_ms})
+    report(
+        stage="asr_correction", version=adapter.version, terms=adapter.term_count,
+        party_size=len(context.members), active_confirmed=bool(context.active),
+        game_context=audio.game_context, candidates=correction.candidates, paired=correction.paired,
+        ms=elapsed_ms,
+        applied=len(correction.changes),
+        rejected=len(correction.rejections),
+        categories=sorted({change.category for change in correction.changes}),
+        rules=dict(Counter(change.rule for change in correction.changes)),
+        rejected_reasons=dict(Counter(rejection.reason for rejection in correction.rejections)),
+    )
     await session.send("transcript_final", audio.id, text=run.transcript)
 
 
@@ -108,6 +132,9 @@ async def reply(session, run: TurnRun) -> None:
             "turn_result", audio.id, **run.result.model_dump(), metrics=run.trace.metrics,
             streamed_speech=audio.stream_reply, speech_warning=run.speech_warning,
         )
+        if (run.result.answer and not run.runtime.cancelled(audio.id)
+                and not session.conversation.closed.is_set()):
+            session.speech_hints.commit(audio, run.speech_context)
         _record(session, run)
     run.runtime.finish(audio.id, TurnState.COMPLETED, answer=getattr(run.result, "answer", None))
 
