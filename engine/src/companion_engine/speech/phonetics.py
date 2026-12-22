@@ -4,8 +4,7 @@
 各算一次替换代价；zh/z、ch/c、sh/s、n/l、f/h 这类常见混淆打半价，声调只扣
 0.25，避免普通话声调识别误差直接挡住候选。增删按 1.0 计，且最多允许一次。
 
-索引按“首音节”分桶：声母先合并混淆组，韵母先合并前后鼻音。首字都听错时召回
-会丢，这是刻意的取舍——首字完全不同时，候选本身也不可信。
+优先按首音节分桶。长词可选用第二音节定位候选，仍需通过整段发音匹配。
 """
 
 from __future__ import annotations
@@ -130,7 +129,7 @@ def _align(left: tuple[Syllable, ...], right: tuple[Syllable, ...]) -> tuple[flo
                 ops[row][col] = ops[row - 1][col] + 1
             else:
                 ops[row][col] = ops[row][col - 1] + 1
-    # 片段末尾必须落在词条最后一个音节上，避免吞掉后面的介词。
+    # 片段末尾必须落在词条最后一个音节上：避免将“观测站旁”的“旁”也算入词条“观测站”。
     tail = (
         rows > 0 and cols > 0
         and abs(cost[rows][cols] - (cost[rows - 1][cols - 1] + syllable_cost(left[-1], right[-1]))) < 1e-9
@@ -158,10 +157,18 @@ class Candidate:
     term: Term
     cost: float
     ops: int
+    target: str = ""
 
     @property
     def length(self) -> int:
         return self.end - self.start
+
+
+def target_syllables(candidate: Candidate) -> tuple[Syllable, ...]:
+    """候选实际要写回的词形读音；别名不改回标准名。"""
+    if candidate.target and candidate.target != candidate.term.name:
+        return syllables(candidate.target)
+    return term_syllables(candidate.term)
 
 
 def max_cost(length: int) -> float:
@@ -178,20 +185,29 @@ class PhoneticIndex:
 
     def __init__(self, lexicon: Vocabulary):
         self.lexicon = lexicon
-        self.buckets: dict[tuple[str, str], list[tuple[Term, tuple[Syllable, ...]]]] = {}
+        self.buckets: dict[tuple[str, str], list[tuple[Term, str, tuple[Syllable, ...]]]] = {}
+        owner = getattr(lexicon, "by_surface", {})
         for term in lexicon.terms:
-            parsed = term_syllables(term)
-            if len(parsed) < 2:
-                # 单字名歧义太大，只保留在词典里做“已正确”保护，不参与纠错。
-                continue
-            keys = {_bucket(parsed[0])}
-            if len(parsed) >= 3:
-                # 首字缺失时，靠第二音节也能召回。
-                keys.add(_bucket(parsed[1]))
-            for key in keys:
-                self.buckets.setdefault(key, []).append((term, parsed))
+            seen_surfaces: set[str] = set()
+            for surface in term.surfaces:
+                if surface in seen_surfaces:
+                    continue
+                seen_surfaces.add(surface)
+                if owner and surface in owner and owner[surface] is not term:
+                    # 已登记的标准名优先于其他条目的同名别名。
+                    continue
+                parsed = term_syllables(term) if surface == term.name else syllables(surface)
+                if len(parsed) < 2:
+                    # 单字名歧义太大，只保留在词典里做“已正确”保护，不参与纠错。
+                    continue
+                keys = {_bucket(parsed[0])}
+                if len(parsed) >= 3:
+                    # 首字被吞掉时，靠第二音节也能召回。
+                    keys.add(_bucket(parsed[1]))
+                for key in keys:
+                    self.buckets.setdefault(key, []).append((term, surface, parsed))
 
-    def candidates(self, text: str, protected: list[tuple[int, int]]) -> list[Candidate]:
+    def candidates(self, text: str, protected: list[tuple[int, int]], *, second_anchor: bool = False) -> list[Candidate]:
         """扫描所有 2..6 字的汉字片段，返回代价可接受的候选。"""
         found: list[Candidate] = []
         limit = min(self.lexicon.max_surface, 6)
@@ -206,15 +222,31 @@ class PhoneticIndex:
                 if len(parsed) < 2:
                     continue
                 seen: set[str] = set()
-                for term, term_parsed in self.buckets.get(_bucket(parsed[0]), ()):
-                    if term.name in seen or abs(len(term_parsed) - len(parsed)) > 1:
+                pool = self.buckets.get(_bucket(parsed[0]), [])
+                if second_anchor and len(parsed) >= 4:
+                    # 长专名首音识别错误时，用第二音节找回同长度候选。
+                    pool = pool + [entry for entry in self.buckets.get(_bucket(parsed[1]), ())
+                                   if len(entry[2]) == len(parsed)]
+                for term, target, term_parsed in pool:
+                    if target in seen or abs(len(term_parsed) - len(parsed)) > 1:
                         continue
-                    seen.add(term.name)
-                    cost, ops, tail = alignment(surface, term)
+                    seen.add(target)
+                    cost, ops, tail = _align(parsed, term_parsed)
                     if not tail or ops > 1 or cost > 2.5:
                         continue
-                    found.append(Candidate(start, end, surface, term, cost, ops))
-        return found
+                    found.append(Candidate(start, end, surface, term, cost, ops, target))
+        # 同一词、同一跨度只保留一个目标词形：标准名优先，避免“星雾/星务”
+        # 两个同样正确的目标互相抵消，最终被当成语境不足而放弃。
+        best: dict[tuple[int, int, str], Candidate] = {}
+        for candidate in found:
+            key = (candidate.start, candidate.end, candidate.term.name)
+            current = best.get(key)
+            rank = (candidate.cost, candidate.target != candidate.term.name,
+                    len(candidate.target), candidate.target)
+            if current is None or rank < (current.cost, current.target != current.term.name,
+                                          len(current.target), current.target):
+                best[key] = candidate
+        return list(best.values())
 
 
 def _blocked(start: int, end: int, protected: list[tuple[int, int]]) -> bool:

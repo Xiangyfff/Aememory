@@ -10,11 +10,13 @@
 </p>
 
 <p align="center">
+  <a href="#版本范围">版本范围</a> ·
   <a href="#项目预览">项目预览</a> ·
   <a href="#核心功能">核心功能</a> ·
   <a href="#系统架构">系统架构</a> ·
   <a href="#性能与评测">性能与评测</a> ·
   <a href="#快速开始">快速开始</a> ·
+  <a href="#离线验证">离线验证</a> ·
   <a href="#后续计划">后续计划</a>
 </p>
 
@@ -25,7 +27,24 @@
   <img alt="FastAPI 与 WebSocket" src="https://img.shields.io/badge/FastAPI-WebSocket-b85881">
 </p>
 
-> **公开版范围**　以下预览、架构及评测来自完整开发版。公开仓库提供通用语音、区域读屏、工具调用、记忆和检索源码。游戏专用适配、知识包、角色原始素材及内部评测数据未随源码发布。
+## 版本范围
+
+**第一次运行建议先试纯语音，再接入一个已授权窗口。** 公开版可独立构建，使用真实语音、对话和视觉服务需要[配置密钥](#快速开始)。[离线测试](#离线验证)无需游戏或云端账户。
+
+| 能力 | GitHub 通用版 | 完整开发版另有 |
+| --- | --- | --- |
+| 语音 | 自动收音、插话停播、流式回复、可替换的专名纠错接口 | 《鸣潮》词典、结合当前队伍与近期对话的纠错、角色本地音色实验 |
+| 视觉 | 按精确窗口标题授权、画面变化检测、按需区域识图 | 本机界面 OCR、队伍头像识别、战斗状态与低血量等事件检测 |
+| 陪伴 | 桌宠、字幕、个人记忆、工具调用与自备资料检索 | 角色包切换、按角色隔离记忆、玩法与剧情预检索、事件触发的主动交流 |
+
+下方实机截图与历史评测来自完整开发版。游戏专用适配、知识包、角色素材、模型权重和内部评测数据不随通用版发布。完整版的战斗识别仍需真机验证，导演模式可手动触发模拟事件，不能用于证明自动识别效果。
+
+### 本次公开版更新
+
+- **数据库故障不再卡住下一问。** 回答交付后先结束轮次，再由[后台写入器](engine/src/companion_engine/runtime/turn_recorder.py)顺序保存。问答与全文索引在[同一事务](engine/src/companion_engine/rag/store.py)里提交。清空记忆会使旧的排队记录失效。
+- **更细的开口与播报控制。** [本机语音检测](apps/desktop/src/renderer/audio/vad.ts)保留最近 500 毫秒的开口缓冲，普通开口和播报期间插话分别要求连续 100 和 160 毫秒达到相应阈值。这些是检测参数，实际响应延迟需要另外测量。[回复控制](engine/src/companion_engine/context/reply_style.py)区分“一句话”、简短、普通和详细回答。
+- **按轮次复用检索。** [检索执行器](engine/src/companion_engine/runtime/retrieval.py)按工具、查询文字和返回条数缓存成功的结果。下一轮重新查询，取消后的迟到结果不会写入本轮来源和记忆引用。
+- **桌面单实例。** 再次启动时唤起已有设置窗口，桌宠重新显示时恢复置顶。新增语音、画面变化、检索和数据库异常的离线回归用例。
 
 ## 项目预览
 
@@ -81,11 +100,11 @@
 - **免按键对话**　开口检测在本机运行，流式 ASR 返回临时转写，停顿后用最终文本发起问答。语音按句合成并顺序播放，合成失败仍保留文字。
 - **插话与取消**　首段语音播放后可以插话。桌面先停播，[会话引擎](engine/src/companion_engine/runtime/voice_session.py)按 `turn_id` 取消识别流和在途任务。[提交结果前](engine/src/companion_engine/runtime/turn_execution.py)再检查一次轮次，丢弃迟到的旧回答。
 
-### 👁️ 区分当前画面和刚才的场景
+### 👁️ 按需查看窗口
 
-> “刚才打开的是什么界面？” “那现在右上角有哪些图标？”
+> “现在右上角有哪些图标？”
 
-- **近期场景**　开启本机画面采样后，在已连接的游戏窗口位于前台时低频取帧。画面变化稳定后才执行 OCR，将可确认的界面变化记入会话。
+- **本机采样**　可单独开启[低频采样](apps/desktop/src/renderer/vision/scene-sampling.ts)，在目标窗口位于前台时检测画面变化。通用版没有游戏界面 OCR，不能单凭画面变化判断切换到了哪一页。
 - **按需识图**　明确指定位置时，先[裁剪本轮截图](engine/src/companion_engine/runtime/vision_region.py)再交给视觉模型。其他画面问题可以通过 `look_screen` 查看概览或细节。复用[视觉缓存](engine/src/companion_engine/runtime/vision_cache.py)前检查场景、画面变化、时效和细节级别。
 
 ### 🧭 Agent 工具调用与回答控制
@@ -98,9 +117,8 @@
 
 ### 📚 带来源的知识检索
 
-- **按资料类型查询**　`search_gameplay` 查询玩法和养成，`search_game_lore` 查询剧情与世界观。工具返回带链接的资料时，可在回答面板打开原始来源。
-- **混合召回**　[检索模块](engine/src/companion_engine/rag/search.py)通过 RRF 融合 SQLite 全文检索与本地 BGE 向量检索的排名，再按领域规则重排。向量不可用时仍可走关键词检索。
-- **核对证据归属**　对明确的单角色配装问题，只保留目标角色攻略里的推荐段落。缺少可靠资料时，[工具](engine/src/companion_engine/providers/rag_tools.py)向模型报告资料不足，减少误用其他角色攻略的风险。
+- **按资料类型查询**　`search_gameplay` 查询玩法，`search_game_lore` 查询剧情。[知识库](engine/src/companion_engine/rag/knowledge.py)默认从 `knowledge/generic/` 加载自备资料。没有知识包时仍可纯语音聊天和访问个人记忆。
+- **混合召回**　[检索模块](engine/src/companion_engine/rag/search.py)通过 RRF 融合 SQLite 全文检索与本地 BGE 向量检索的排名。向量不可用时仍可走关键词检索。回答中的资料来源取自检索命中，桌面端只允许打开[已配置域名](apps/desktop/src/main/knowledge-links.ts)的 HTTPS 链接。
 
 ### ✨ 跨会话记忆与主动陪伴
 
@@ -114,21 +132,20 @@
 
 Electron 管理窗口授权、采集和播放，Python 引擎管理轮次、上下文和工具。两者通过本机 WebSocket 交换音频、画面与轮次事件。知识检索和记忆存储在本机完成，语音识别、对话生成、视觉理解和语音合成调用云端服务。
 
-会话与工具编排位于 [Runtime](engine/src/companion_engine/runtime/)。游戏专名纠错和玩法规则集中在游戏适配目录，图鉴与攻略由知识包提供。
+通用版默认保留原始转写。[语音适配接口](engine/src/companion_engine/speech/contracts.py)可接入自定义词典，[发音候选索引](engine/src/companion_engine/speech/phonetics.py)支持别名去重、长词第二音节召回和同音候选排序。可参考[模拟适配器](tests/test_speech.py)。
 
 ```mermaid
 flowchart TD
-    U["桌面端 · 麦克风与游戏窗口"] -->|音频、截图与场景事件| S["VoiceSession · 轮次与取消"]
-    S --> Q["流式 ASR 与游戏专名纠错"]
+    U["桌面端 · 麦克风与游戏窗口"] -->|音频、截图与控制消息| S["VoiceSession · 轮次与取消"]
+    S --> Q["流式 ASR 与可选语音适配"]
     Q --> R{"本轮需要哪些信息？"}
-    R -->|已确认的界面事实| O["字幕与分句播报"]
-    R -->|明确的玩法或区域问题| P["预检索或区域识图"]
+    R -->|明确指定画面区域| P["区域裁剪与识图"]
     R -->|其他问题| C["Context Builder · 历史、状态与证据"]
     P --> C
     C --> A["主对话模型"]
     A -->|请求工具| T["看图 · 玩法 · 剧情 · 个人记忆"]
     T -->|结果回填| A
-    A -->|最终回答| O
+    A -->|最终回答| O["字幕与分句播报"]
     O --> V["豆包 TTS 与桌面播放"]
     S -->|完成的问答| M["本机记录与后台记忆提炼"]
     M -.->|个人记忆| T
@@ -137,6 +154,8 @@ flowchart TD
 **源码阅读顺序**　[接收语音与画面](engine/src/companion_engine/runtime/voice_session.py) → [编排单轮问答](engine/src/companion_engine/runtime/turn_service.py) → [构建上下文](engine/src/companion_engine/context/builder.py) → [执行模型与工具循环](engine/src/companion_engine/providers/chat.py) → [播报及提交结果](engine/src/companion_engine/runtime/turn_execution.py)
 
 ## 性能与评测
+
+> 以下是完整开发版的历史实验，不能作为当前通用版的性能承诺。公开仓库提供统计脚本和合成测试用例，复测时请使用自己的日志和资料。
 
 ### 语音首声延迟
 
@@ -171,7 +190,7 @@ flowchart TD
 
 | 层次 | 技术 | 职责 |
 | --- | --- | --- |
-| 桌面端 | Electron、React、TypeScript、Windows OCR | 窗口采集、开口检测、字幕与音频播放 |
+| 桌面端 | Electron、React、TypeScript | 窗口采集、开口检测、字幕与音频播放 |
 | 会话引擎 | Python 3.12、FastAPI、asyncio、WebSocket | 管理会话与轮次、传输实时音频、取消任务 |
 | 模型接入 | 火山流式 ASR、Chat Completions、Function Calling、豆包 TTS | 转写、对话与视觉推理、工具调用、语音合成 |
 | 本地检索 | SQLite FTS、sqlite-vec、FastEmbed、BGE-small-zh-v1.5 | 全文及向量召回、排名融合、资料更新 |
@@ -187,6 +206,7 @@ apps/desktop/src/              Electron 桌面端
 engine/src/companion_engine/   Python 引擎
 ├── runtime/                   会话、轮次、播报与取消
 ├── context/                   上下文预算和证据组装
+├── speech/                    语音适配接口与发音候选排序
 ├── memory/                    会话记忆与历史压缩
 ├── rag/                       持久化、检索索引与记忆形成
 └── providers/                 模型服务与工具适配
@@ -233,6 +253,8 @@ $env:COMPANION_EMBED_DIR = Join-Path $HOME '.ai-game-companion\models'
 
 ### 3. 启动与试用
 
+如需从回答中打开自备资料的 HTTPS 来源，启动前可在 PowerShell 中设置环境变量 `COMPANION_SOURCE_HOSTS`，用英文逗号分隔允许访问的主机名。默认不允许打开外部链接。
+
 启动前请阅读[数据处理说明](#数据去向)。首次授权后，应用在后续启动时会自动恢复语音陪伴，除非已暂停。
 
 ```powershell
@@ -245,23 +267,40 @@ npm.cmd --prefix apps/desktop start
 3. 自动语音模式下，等首段语音开始播放再开口插话。也可点「中断本轮」。在「最近一轮诊断」查看轮次 ID、识别、回答和首声耗时。
 4. 需要停止监听时右键桌宠选择「暂停交互」。要完全关闭桌面和引擎，选择「退出程序」。
 
-<details>
-<summary>离线验证与故障排查</summary>
+## 离线验证
 
-以下检查使用模拟服务或本地数据，无需真实 API 密钥。先在虚拟环境安装测试依赖。
+安装前述依赖后，在仓库根目录用 PowerShell 运行。Python 用例使用本机临时数据库或模拟服务，桌面测试使用模拟音频和合成画面。请确保临时目录可写，下面的命令只在当前 PowerShell 窗口中指定测试临时目录。
 
 ```powershell
 .\engine\.venv\Scripts\python.exe -m pip install pytest
 $env:PYTHONPATH = 'engine/src;tests/evaluation'
 $env:PYTHONUTF8 = '1'
-.\engine\.venv\Scripts\python.exe -B tests/vision_tool_smoke.py
-.\engine\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider tests/evaluation
+$env:TEMP = (New-Item -ItemType Directory -Force .cache/test-temp).FullName
+$env:TMP = $env:TEMP
+.\engine\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider tests
+Get-ChildItem tests/*_smoke.py | ForEach-Object {
+    & .\engine\.venv\Scripts\python.exe -B $_.FullName
+    if ($LASTEXITCODE) { throw "Failed: $($_.Name)" }
+}
+npm.cmd --prefix apps/desktop run build
+npm.cmd --prefix apps/desktop run test:machine
+node tests/streamed-audio-ipc.cjs
+node tests/frame-change.cjs
+node tests/scene-events.cjs
 ```
 
-- 在项目根目录运行 `npm.cmd --prefix apps/desktop run build` 检查桌面构建。运行 `.\engine\.venv\Scripts\python.exe -B tests/runtime_core_smoke.py` 验证轮次状态和取消逻辑。
-- 按「最近一轮诊断」中的 ID 对照 `logs/engine.jsonl` 与 `logs/desktop.jsonl`。开发版可在启动前设置 `$env:COMPANION_ENABLE_FAULTS = '1'` 来模拟阶段失败。完成后执行 `Remove-Item Env:COMPANION_ENABLE_FAULTS` 并重启。
+- [语音与 IPC](tests/streamed-audio-ipc.cjs)检查最后一段音频迟到、插话、取消和截图延迟。[运行时故障测试](tests/runtime_p0_smoke.py)还覆盖数据库锁等待、事务回滚和后续轮次恢复。
+- [检索测试](tests/test_retrieval.py)检查缓存边界和取消后的来源隔离。[清空记忆测试](tests/rag_forget_smoke.py)检查排队中的旧记录不会重新写回。
 
-</details>
+### 用自己的日志检查首声延迟
+
+用桌面端完成几轮真实语音问答后，按「最近一轮诊断」的 ID 对照本机日志。以下命令在本机汇总日志，不调用云端服务。
+
+```powershell
+.\engine\.venv\Scripts\python.exe -B tests/evaluation/voice_latency_report.py --output logs/voice-report.json
+```
+
+[统计脚本](tests/evaluation/voice_latency_report.py)按轮次关联桌面和引擎记录。默认只选录音成功且进入问答阶段的非主动轮次，按成功开始播放的样本计算 P50 和 P95。识别阶段已结束的空转写可能不在样本里，不能用这份报告推算所有录音的成功率。
 
 ## 后续计划
 
@@ -279,5 +318,5 @@ $env:PYTHONUTF8 = '1'
 ### 数据去向
 
 - **麦克风与画面**　首次授权后，后续启动会自动恢复语音陪伴，切换应用也可继续监听。暂停状态会保留。本地检测到开口后发送本轮音频到识别服务。连接游戏后，识图请求可发送本轮截图或裁剪区域。原始音频和截图在内存中处理。
-- **问答与记忆**　转写、相关上下文与工具证据可发送给回答模型，回复交给语音合成服务。问答文字保存在 Electron 用户数据目录的 `rag` 子目录，可在「记忆与回顾」查看。结束会话会清空短期上下文，持久记录仍在。
+- **问答与记忆**　转写、相关上下文与工具证据可发送给回答模型，回复交给语音合成服务。问答文字在后台写入 Electron 用户数据目录的 `rag` 子目录，可在「记忆与回顾」查看。结束会话会清空短期上下文，持久记录仍在。每个会话最多同时容纳 8 个写入任务。写入失败、队列满或进程异常退出时，部分记录可能缺失。写入失败和队列满可查引擎日志中的 `turn_record_failed`。
 - **后台提炼**　默认同一会话积累 8 条未整理消息后，会把该批文字发给云端模型提炼记忆。设置 `COMPANION_MEMORY_DIGEST=0` 并重启可关闭后台提炼，本机对话记录仍会保存。详见[授权界面](apps/desktop/src/renderer/companion/privacy.tsx)与[提炼任务](engine/src/companion_engine/rag/ingest/digest.py)。

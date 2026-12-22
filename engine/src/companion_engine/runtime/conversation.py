@@ -47,6 +47,8 @@ class Conversation:
 
     def close(self) -> None:
         self.closed.set()
+        if self.recorder is not None:
+            self.recorder.close()
         self.history.clear()
         self.compaction.close()
         self.memory.close()

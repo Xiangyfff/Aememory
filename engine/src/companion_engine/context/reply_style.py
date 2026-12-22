@@ -32,10 +32,14 @@ _ASR_NOTE = re.compile(
 
 class ReplyStyle:
     def __init__(self, question: str, *, visual: bool, multiple: bool):
-        self.detailed = not _SHORT.search(question) and bool(
+        self.brief = bool(_SHORT.search(question))
+        self.detailed = not self.brief and bool(
             multiple or _DETAIL.search(question) or re.search(r"[？?]\s*(?:还有|另外|顺便|以及)", question))
         self.language = bool(_LANGUAGE.search(question))
-        self.one_sentence = "一句话" in question
+        # 只在完整句结束时收口，为角色接话留出第三句。
+        self.max_sentences, self.stop_after, self.soft_limit = (2, 46, 64) if self.brief else (3, 75, 96)
+        if "一句话" in question:
+            self.max_sentences = 1
         self.visual = visual
         self._pending = ""
         self._spoken = ""
@@ -46,12 +50,17 @@ class ReplyStyle:
         rules = []
         if not self.language:
             rules.append("按玩家整句的意思直接接话。直接使用正确专名，不复述错词、不评价发音或转写。"
-                         "只有歧义会改变答案时才简短追问。")
+                         "能从上下文听懂就直接回答，别只说‘你说的是某某吧’。问缺装备怎么办，先给有依据的替代方案。"
+                         "听不清且歧义会改变答案时再请玩家澄清。")
         if self.detailed:
             rules.append("按要求讲清各项，保留必要条件。")
+        elif self.brief:
+            rules.append("只用一句话答到点上。" if self.max_sentences == 1 else
+                         "简短回答，通常一两句、合计20到50个字，不展开或追问。")
         else:
-            rules.append("本轮是实时语音，第一句就答到点上，通常一两句、合计20到50个字，能更短就更短。"
-                         "只说玩家问的，省去铺垫、补充清单和例行追问。")
+            rules.append("实时语音，通常35到80个字，最多三句。先接住对方的话，有问题先回答，简单回应可以更短。"
+                         "玩家只说了打算时，可以顺着他的兴致问一个关键问题；信息够了就提出一个具体建议或说说自己的想法。"
+                         "结合刚聊过的内容和已确认的画面，别重复问，也别每轮都用问句收尾。")
         if self.visual:
             rules.append("只用本轮确认的画面信息。没有看清就说明无法确认。"
                          "看风景时挑一处触动你的细节，说你自己的感受或联想，别逐项报幕。"
@@ -84,7 +93,7 @@ class ReplyStyle:
             self._pending = rest
             if not sentence:
                 continue
-            if (len(self._spoken) >= 12 and len(self._spoken) + len(sentence) > 64
+            if (len(self._spoken) >= 12 and len(self._spoken) + len(sentence) > self.soft_limit
                     and not self._spoken.startswith(("先纠正", "先更正", "先说明"))):
                 self._done = True
                 break
@@ -92,7 +101,7 @@ class ReplyStyle:
                 sentence = sentence[:-1] + "。"
             self._spoken += sentence
             self._sentences += 1
-            if self.one_sentence or self._sentences >= 2 or len(self._spoken) >= 46:
+            if self._sentences >= self.max_sentences or len(self._spoken) >= self.stop_after:
                 self._done = True
                 break
         return self._spoken[start:]

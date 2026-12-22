@@ -72,7 +72,7 @@ def test_request_budget_keeps_question_and_tool_exchange():
 
 @pytest.mark.parametrize("streamed", [True, False])
 def test_spoken_text_matches_answer(streamed):
-    chunks = ["“新物”应", "该是“星雾”吧。", "去观测站。", "先选好观测点。", "我再从头讲讲。"]
+    chunks = ["“新物”应", "该是“星雾”吧。", "去观测站。", "先选好观测点。", "我再从头讲讲。", "第四句。"]
     updates = []
 
     async def model(client, context, publish, **kwargs):
@@ -87,7 +87,7 @@ def test_spoken_text_matches_answer(streamed):
     with patch.object(turn_service, "generate_reply", model):
         result = asyncio.run(turn_service.run_turn(
             None, Conversation(), "星雾去哪看？", receive if streamed else None))
-    assert result.answer == "去观测站。先选好观测点。"
+    assert result.answer == "去观测站。先选好观测点。我再从头讲讲。"
     if streamed:
         assert "".join(updates) == result.answer
 
@@ -101,3 +101,24 @@ def test_short_replies_keep_quoted_facts_and_allow_detail():
     ]:
         style = ReplyStyle(question, visual=False, multiple=False)
         assert style.feed(text, final=True) == text
+
+
+@pytest.mark.parametrize("question,expected", [
+    ("一句话回答", "甲。"),
+    ("请简短回答", "甲。乙。"),
+    ("你好", "甲。乙。丙。"),
+    ("请详细讲解", "甲。乙。丙。丁。"),
+])
+def test_reply_length_modes(question, expected):
+    style = ReplyStyle(question, visual=False, multiple=False)
+    assert style.feed("甲。乙。丙。丁。", final=True) == expected
+
+
+def test_alias_ownership_and_deduplication():
+    first = Term("星雾", "名称", aliases=("星务", "星物"))
+    second = Term("星物", "名称")
+    index = PhoneticIndex(SimpleNamespace(terms=(first, second), max_surface=2, by_surface={"星物": second}))
+    matches = index.candidates("星务", [])
+    assert sorted((m.term.name, m.target) for m in matches) == [("星物", "星物"), ("星雾", "星雾")]
+    # 允许完整别名匹配，但不能截取已保护词的一部分。
+    assert not index.candidates("星务站", [(0, 3)])

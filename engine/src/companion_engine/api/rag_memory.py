@@ -45,8 +45,8 @@ async def clear_personal_memory(request: Request):
     # 在同一事件循环内完成清理与会话失效，避免跨轮次写回。
     store.clear_personal_memory()
     if state.conversation is not None:
-        state.conversation.recorder = None
         state.conversation.close()
+        state.conversation.recorder = None
         state.conversation = None
     return {"ok": True}
 

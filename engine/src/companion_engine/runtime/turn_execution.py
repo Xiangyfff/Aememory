@@ -127,29 +127,20 @@ async def reply(session, run: TurnRun) -> None:
     audio = run.audio
     if run.runtime.is_stale(audio.id):
         event(stage="runtime_stale_result", turn_id=str(audio.id))
-    else:
-        await session.send(
-            "turn_result", audio.id, **run.result.model_dump(), metrics=run.trace.metrics,
-            streamed_speech=audio.stream_reply, speech_warning=run.speech_warning,
-        )
-        if (run.result.answer and not run.runtime.cancelled(audio.id)
-                and not session.conversation.closed.is_set()):
-            session.speech_hints.commit(audio, run.speech_context)
-        _record(session, run)
-    run.runtime.finish(audio.id, TurnState.COMPLETED, answer=getattr(run.result, "answer", None))
-
-
-def _record(session, run: "TurnRun") -> None:
-    recorder = getattr(session.conversation, "recorder", None)
-    if recorder is None:
         return
-    transcript = run.result.transcript
-    if transcript:
-        recorder.record(session.conversation.id, "user", transcript)
-    answer = run.result.answer
-    if answer:
-        recorder.record(session.conversation.id, "assistant", answer)
-    recorder.flush()
+    await session.send(
+        "turn_result", audio.id, **run.result.model_dump(), metrics=run.trace.metrics,
+        streamed_speech=audio.stream_reply, speech_warning=run.speech_warning,
+    )
+    # 发送期间可能被打断。只有成功进入完成态的轮次才允许写回。
+    completed = run.runtime.finish(audio.id, TurnState.COMPLETED, answer=run.result.answer)
+    conversation = session.conversation
+    if completed is None or conversation.closed.is_set():
+        return
+    if run.result.answer:
+        session.speech_hints.commit(audio, run.speech_context)
+    if conversation.recorder is not None:
+        conversation.recorder.enqueue(conversation.id, audio.id, run.result.transcript, run.result.answer)
 
 
 async def answer(session, audio: AudioTurn):

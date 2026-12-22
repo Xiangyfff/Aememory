@@ -2,6 +2,9 @@
 
 import sys
 import tempfile
+import threading
+from unittest.mock import patch
+from uuid import uuid4
 from pathlib import Path
 
 import numpy as np
@@ -80,7 +83,22 @@ def main() -> int:
             assert client.delete(path).json() == {"ok": True}
             return '{"events":[],"candidates":[],"links":[]}'
 
-        result = digest.run(store, complete=clear_during_extraction, force=True)
+        recorder = session.recorder
+        save = recorder._save
+        release = threading.Event()
+
+        def delayed_save(*args):
+            release.wait(5)
+            save(*args)
+
+        with patch.object(recorder, "_save", side_effect=delayed_save) as delayed:
+            recorder.enqueue(session.id, uuid4(), "待写入的问题", "待写入的回答")
+            try:
+                result = digest.run(store, complete=clear_during_extraction, force=True)
+            finally:
+                release.set()
+                recorder.close(wait=True)
+            delayed.assert_called_once()
         assert result["sessions"] == 1 and not result["failed"]
         assert session.closed.is_set() and not session.history and session.recorder is None
         assert app.state.conversation is None

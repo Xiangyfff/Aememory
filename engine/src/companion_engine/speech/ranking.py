@@ -1,11 +1,11 @@
-"""只比较同一段文字的候选。由调用方提供当前对象、近期提及和专名位置。"""
+"""只比较同一段文字的候选。游戏提供是否在场、近期提及以及该处是否为专名。"""
 from .contracts import SpeechContext
-from .phonetics import Candidate, syllables, term_syllables
+from .phonetics import Candidate, syllables, target_syllables
 
 
 def choose(candidates: list[Candidate], context: SpeechContext, *, intent: float,
            allow_distant_active: bool = False) -> Candidate | None:
-    """保留原文是默认选项。发音很远时必须有本轮确认的当前对象和明确的提问意图。"""
+    """保留原文是默认选项。发音很远时必须有本轮正在操控的角色和明确的人物问法。"""
     ranked = []
     for item in candidates:
         if item.ops:
@@ -13,14 +13,16 @@ def choose(candidates: list[Candidate], context: SpeechContext, *, intent: float
         name = item.term.name
         active = name == context.active and name in context.members
         visible = active or name in context.members
-        recent = any(name in question for question in context.recent)
+        # 单字名可能只是普通词的一部分，空目标也不能当作一次命中。
+        recent = any(surface in question for surface in (name, item.target)
+                     if len(surface) >= 2 for question in context.recent)
         strong = allow_distant_active and active and intent == 1
         if item.cost > min(1.5, item.length * .5):
             # 即使正在操控，也不能仅凭首字相近就改名。末音节需保留相同韵腹和韵尾。
             if not strong:
                 continue
             heard = syllables(item.surface)[-1]
-            target = term_syllables(item.term)[-1]
+            target = target_syllables(item)[-1]
             rhyme = heard.final.lstrip("iuv")
             if not rhyme or rhyme != target.final.lstrip("iuv") or heard.tone != target.tone:
                 continue

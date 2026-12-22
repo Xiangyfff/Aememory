@@ -644,14 +644,19 @@ class RagStore:
     # ---- 对话 / 事件 / 记忆 ----
 
     def add_turn(self, turn: Turn):
+        self.add_turns([turn])
+
+    def add_turns(self, turns: list[Turn]) -> None:
+        """同一轮的问答和全文索引一起提交，任意一条失败则全部回滚。"""
         with self.connect() as db:
-            db.execute(
-                "INSERT OR IGNORE INTO turns (turn_id,session_id,ord,role,content,ts,scene,meta)"
-                " VALUES (?,?,?,?,?,?,?,?)",
-                (turn.turn_id, turn.session_id, turn.ord, turn.role, turn.content, turn.ts, turn.scene, turn.meta),
-            )
-            db.execute("DELETE FROM turns_fts WHERE turn_id=?", (turn.turn_id,))
-            db.execute("INSERT INTO turns_fts (turn_id, text) VALUES (?,?)", (turn.turn_id, turn.content.casefold()))
+            for turn in turns:
+                db.execute(
+                    "INSERT OR IGNORE INTO turns (turn_id,session_id,ord,role,content,ts,scene,meta)"
+                    " VALUES (?,?,?,?,?,?,?,?)",
+                    (turn.turn_id, turn.session_id, turn.ord, turn.role, turn.content, turn.ts, turn.scene, turn.meta),
+                )
+                db.execute("DELETE FROM turns_fts WHERE turn_id=?", (turn.turn_id,))
+                db.execute("INSERT INTO turns_fts (turn_id, text) VALUES (?,?)", (turn.turn_id, turn.content.casefold()))
 
     def turn(self, turn_id: str) -> Turn | None:
         with self.connect() as db:
@@ -669,7 +674,7 @@ class RagStore:
     def recent_turns(self, limit: int = 60) -> list[dict]:
         with self.connect() as db:
             rows = db.execute(
-                "SELECT session_id, ord, role, content, ts FROM turns ORDER BY ts DESC LIMIT ?",
+                "SELECT session_id, ord, role, content, ts FROM turns ORDER BY ts DESC, rowid DESC LIMIT ?",
                 (limit,),
             ).fetchall()
             return [dict(row) for row in reversed(rows)]

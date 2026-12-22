@@ -50,6 +50,8 @@ export async function showCompanionWindow(settings: BrowserWindow, pause: () => 
     alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, hasShadow: false,
     webPreferences: { preload: join(__dirname, "avatar-preload.cjs"), sandbox: true, contextIsolation: true },
   });
+  avatar.setAlwaysOnTop(true, "screen-saver");
+  avatar.on("show", () => avatar.setAlwaysOnTop(true, "screen-saver"));
   avatar.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   avatar.webContents.on("will-navigate", event => event.preventDefault());
   let ignoring = true;

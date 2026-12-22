@@ -9,6 +9,7 @@ import { registerConversationIpc } from "./main/ipc/conversation";
 import { desktopErrors, desktopStages, recordMetric } from "./main/diagnostics";
 import { showCompanionWindow } from "./main/companion-window";
 
+app.setName("Aemeory · 星忆");
 const root = () => resolve(app.getAppPath(), "../..");
 const sessionIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const faultEnabled = !app.isPackaged && process.env.COMPANION_ENABLE_FAULTS === "1";
@@ -16,7 +17,28 @@ const engineProcess = createEngineProcess(root, () => app.getPath("userData"), (
   conversations.abort();
 });
 
-app.whenReady().then(async () => {
+let settingsWindow: BrowserWindow | null = null;
+if (app.requestSingleInstanceLock()) startDesktop();
+else app.quit();
+
+function startDesktop() {
+  app.on("second-instance", () => {
+    if (!settingsWindow || settingsWindow.isDestroyed()) return;
+    if (settingsWindow.isMinimized()) settingsWindow.restore();
+    settingsWindow.show();
+    settingsWindow.focus();
+    for (const other of BrowserWindow.getAllWindows()) {
+      if (other !== settingsWindow && !other.isDestroyed()) other.showInactive();
+    }
+  });
+  app.whenReady().then(createWindow).catch((error) => {
+    if (engineProcess.quitting) return;
+    engineProcess.fail();
+    console.error("Companion startup failed:", error);
+  });
+}
+
+async function createWindow() {
   const window = new BrowserWindow({
     show: false,
     width: 1040,
@@ -34,6 +56,7 @@ app.whenReady().then(async () => {
       autoplayPolicy: "no-user-gesture-required",
     },
   });
+  settingsWindow = window;
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   const contents = window.webContents;
@@ -74,11 +97,7 @@ app.whenReady().then(async () => {
   }
   await window.loadFile(join(__dirname, "index.html"));
   await engineProcess.launchEngine();
-}).catch((error) => {
-  if (engineProcess.quitting) return;
-  engineProcess.fail();
-  console.error("Companion startup failed:", error);
-});
+}
 
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", (event) => {

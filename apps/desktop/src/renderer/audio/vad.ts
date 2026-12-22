@@ -1,9 +1,11 @@
 import { pcmFrameBytes, pcmFrameMs } from "./pcm-capture";
 
-const preRollFrames = 240 / pcmFrameMs;
-const startFrames = 3;
-const interruptionStartFrames = 120 / pcmFrameMs;
-const minInterruptionRms = 0.018;
+// Include soft consonants before the continuous speech confirmation window.
+const preRollFrames = 500 / pcmFrameMs;
+const startFrames = 100 / pcmFrameMs;
+const minStartRms = 0.014;
+const interruptionStartFrames = 160 / pcmFrameMs;
+const minInterruptionRms = 0.021;
 const minVoicedFrames = 6;
 const maxFrames = 30_000 / pcmFrameMs;
 export type VadSilenceMs = 500 | 640;
@@ -63,7 +65,7 @@ export class VoiceActivityDetector {
         this.consecutive = 0;
         this.openingDuringReply = duringReply;
       }
-      const openingVoiced = duringReply ? rms >= Math.max(threshold, minInterruptionRms) : voiced;
+      const openingVoiced = rms >= Math.max(threshold, duringReply ? minInterruptionRms : minStartRms);
       this.consecutive = openingVoiced ? this.consecutive + 1 : 0;
       if (this.consecutive < (duringReply ? interruptionStartFrames : startFrames)) return;
       this.utterance = this.preRoll;

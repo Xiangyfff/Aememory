@@ -18,6 +18,7 @@ from ..context import state_channel
 from ..context.reply_style import ReplyStyle
 from ..context.session_evidence import select_session_evidence
 from .conversation import PERSONA, VISUAL_CONTEXT, Conversation, conversation_for
+from .retrieval import TurnRetrieval
 from .media import ImageInput, read_media
 from ..diagnostics import measure, report
 from ..providers import rag_tools, vision_tools
@@ -191,27 +192,23 @@ async def run_turn(
                     evidence.append(Evidence("status", "本轮没有找到相关的长期记忆。若当前对话也没有依据，请说明并请玩家补充。"))
             except (TimeoutError, RuntimeError, ValueError, OSError, sqlite3.Error):
                 evidence.append(Evidence("status", "本轮未取得本机资料。回答时不要假定存在相关的历史记录。"))
-        knowledge_sources: list[dict] = []
-        gameplay_cache: dict[tuple[str, int], str] = {}
+        retrieval = TurnRetrieval(lambda: not conversation.closed.is_set() and
+                                  (turn_id is None or not conversation.runtime.cancelled(turn_id)))
         region = (requested_region(transcript)
                   if image_bytes is not None and vision_tools.enabled() else None)
         if region:
-            def check_active():
-                if conversation.closed.is_set() or (turn_id is not None and conversation.runtime.cancelled(turn_id)):
-                    raise HTTPException(409, "本轮已中断。")
-
-            check_active()
+            retrieval.check()
             called = False
             try:
                 crop = await asyncio.to_thread(crop_region, image_bytes, region)
-                check_active()
+                retrieval.check()
                 called = True
                 description = await vision_tools.describe_screen(client, crop, f"region:{region}")
             except (httpx.HTTPError, HTTPException, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
-                check_active()
+                retrieval.check()
                 report(stage="vision_tool_failed", error=type(exc).__name__)
                 description = "本轮无法确认细节，请说明看不清，不沿用历史画面。"
-            check_active()
+            retrieval.check()
             report(stage="vision_tool", reason=f"region:{region}", model_called=called, chars=len(description))
             evidence.append(Evidence("tool", f"本轮画面{region}观察：{description}",
                                      reference=f"region:{region}", turn_id=turn_id,
@@ -266,7 +263,7 @@ async def run_turn(
         if store is not None or knowledge_store is not None:
             tools += rag_tools.specs(store or knowledge_store)
 
-        used_memories: list[str] = []
+        used_memories = retrieval.used
 
         async def run_tools(calls):
             results = []
@@ -281,40 +278,8 @@ async def run_turn(
                     report(stage="vision_tool", reason=reason, model_called=called, chars=len(text))
                 elif call.name in rag_tools.NAMES and (store is not None or knowledge_store is not None):
                     target = knowledge_store if call.name in rag_tools.KNOWLEDGE_SCOPES else store
-                    trace: dict = {}
-                    cache_key = None
-                    if (call.name == "search_gameplay" and target is not None
-                            and rag_tools.game_id() == rag_tools.DEFAULT_GAME):
-                        raw = str(call.arguments.get("query") or "").strip()
-                        canonical = raw
-                        cache_key = (canonical, rag_tools.result_limit(call.arguments))
-                    if cache_key in gameplay_cache:
-                        text = gameplay_cache[cache_key]
-                        trace["mode"] = "turn_cache"
-                    elif target is None:
-                        text = "这个知识库暂时查不了，请用已有信息回答。"
-                    else:
-                        call_used: list[str] = []
-                        call_sources: list[dict] = []
-                        try:
-                            # 检索在事件循环外执行，并设置有限等待时间。
-                            async with asyncio.timeout(3):
-                                text = await asyncio.to_thread(
-                                    rag_tools.run, target, call.name,
-                                    {**call.arguments, "query": cache_key[0]} if cache_key else call.arguments,
-                                    used=call_used, sources=call_sources, trace=trace,
-                                )
-                        except (TimeoutError, KeyError, ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
-                            report(stage="rag_tool_failed", tool=call.name, error=type(exc).__name__)
-                            text = "这个知识库暂时查不了，请用已有信息回答。"
-                        else:
-                            # 超时或失败的后台线程结果不进入本轮回传。
-                            used_memories.extend(call_used)
-                            if cache_key is not None:
-                                gameplay_cache[cache_key] = text
-                            knowledge_sources.extend(call_sources)
-                    report(stage="rag_tool", tool=call.name, chars=len(text),
-                           retrieval_mode=trace.get("mode", ""), vector_available=trace.get("vector_available", False))
+                    text = (await retrieval.fetch(target, call.name, call.arguments) if target is not None
+                            else "这个知识库暂时查不了，请用已有信息回答。")
                 else:
                     text = "没有这个工具，请用文字回答。"
                 results.append({"role": "tool", "tool_call_id": call.id, "content": text})
@@ -326,6 +291,7 @@ async def run_turn(
 
                 async def publish(delta: str):
                     nonlocal received
+                    retrieval.check()
                     received = True
                     if on_reply and (chunk := style.feed(delta)):
                         await on_reply(transcript, chunk)
@@ -333,6 +299,7 @@ async def run_turn(
                 raw = await generate_reply(
                     client, context, publish if on_reply else None,
                     tools=tools or None, run_tools=run_tools if tools else None)
+                retrieval.check()
                 tail = style.feed("" if received else raw, final=True)
                 if on_reply and tail:
                     await on_reply(transcript, tail)
@@ -341,15 +308,16 @@ async def run_turn(
                        spoken_chars=len(answer))
         except (httpx.HTTPError, HTTPException, ValueError, KeyError, TypeError, AttributeError, IndexError):
             return TurnResult(transcript=transcript, warning="转写已完成，但模型未返回有效回答。")
+        retrieval.check()
         if store is not None and used_memories and answer:
             try:
                 touched = await asyncio.to_thread(maintenance.touch_after_use, store, used_memories)
-            except (KeyError, ValueError, OSError) as exc:
+            except (KeyError, ValueError, OSError, sqlite3.Error) as exc:
                 report(stage="memory_touch_failed", error=type(exc).__name__)
             else:
                 report(stage="memory_touched", count=touched)
         # 只信任知识工具真正命中的来源；模型回答里出现的 URL 一律不采集。
-        sources = _merge_sources(knowledge_sources)
+        sources = _merge_sources(retrieval.sources)
         if not sources and knowledge_store is None:
             sources = _merge_sources(legacy_sources)
     return TurnResult(transcript=transcript, answer=answer, reply_mode=reply_mode, sources=sources or None,

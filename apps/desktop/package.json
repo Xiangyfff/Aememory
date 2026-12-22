@@ -5,7 +5,8 @@
   "main": "dist/main.cjs",
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
-    "start": "npm run build && electron ."
+    "start": "npm run build && electron .",
+    "test:machine": "node scripts/test-turn-machine.mjs"
   },
   "dependencies": {
     "react": "^19.2.0",
